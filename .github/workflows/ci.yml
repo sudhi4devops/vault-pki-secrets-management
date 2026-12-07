@@ -1,0 +1,80 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - name: terraform fmt & validate
+        working-directory: terraform
+        run: |
+          terraform fmt -recursive -check -diff
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: shellcheck & yamllint
+        run: |
+          shellcheck scripts/*.sh
+          pip install yamllint && yamllint -d relaxed k8s .github
+
+  integration:
+    name: apply to a real Vault + PostgreSQL and test
+    needs: static
+    runs-on: ubuntu-latest
+    services:
+      vault:
+        image: hashicorp/vault:1.18
+        env:
+          VAULT_DEV_ROOT_TOKEN_ID: root
+          VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+          SKIP_SETCAP: "true"
+        ports: ["8200:8200"]
+        options: --cap-add=IPC_LOCK
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vault_admin
+          POSTGRES_PASSWORD: bootstrap-only
+          POSTGRES_DB: payments
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vault_admin"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      VAULT_ADDR: http://127.0.0.1:8200
+      VAULT_TOKEN: root
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+      - name: Create application table
+        run: |
+          PGPASSWORD=bootstrap-only psql -h 127.0.0.1 -U vault_admin -d payments \
+            -c "CREATE TABLE payments (id serial PRIMARY KEY, reference text NOT NULL);"
+      - name: Configure Vault with Terraform
+        working-directory: terraform
+        env:
+          TF_VAR_db_admin_password: bootstrap-only
+        run: |
+          terraform init -input=false
+          terraform apply -input=false -auto-approve
+      - name: Re-apply shows no drift
+        working-directory: terraform
+        env:
+          TF_VAR_db_admin_password: bootstrap-only
+        run: terraform plan -input=false -detailed-exitcode
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-test.txt
+      - name: Integration tests
+        run: pytest -v tests

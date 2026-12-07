@@ -1,0 +1,40 @@
+# cert-manager issues 24h mTLS certificates from Vault's intermediate CA and renews them
+# automatically at two-thirds of their lifetime.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: vault-payments-ca
+  namespace: payments
+spec:
+  vault:
+    server: https://vault.bank.internal:8200
+    path: pki_int/sign/payments-mtls
+    auth:
+      kubernetes:
+        mountPath: /v1/auth/kubernetes
+        role: payments-app
+        serviceAccountRef:
+          name: payments-api
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: payments-api-mtls
+  namespace: payments
+spec:
+  secretName: payments-api-tls
+  duration: 24h
+  renewBefore: 8h
+  commonName: api.payments.bank.internal
+  dnsNames:
+    - api.payments.bank.internal
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - server auth
+    - client auth
+  issuerRef:
+    name: vault-payments-ca
+    kind: Issuer
