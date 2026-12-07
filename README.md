@@ -72,9 +72,11 @@ Key custodians can't read data, and data users can't manage keys. Auditors and P
 ## Run locally
 
 ```bash
-docker run -d --name vault --cap-add IPC_LOCK -p 8200:8200 -e VAULT_DEV_ROOT_TOKEN_ID=root hashicorp/vault:1.18
-docker run -d --name postgres -p 5432:5432 -e POSTGRES_USER=vault_admin -e POSTGRES_PASSWORD=bootstrap-only \
+docker network create bank
+docker run -d --name vault --network bank --cap-add IPC_LOCK -p 8200:8200 -e VAULT_DEV_ROOT_TOKEN_ID=root hashicorp/vault:1.18
+docker run -d --name postgres --network bank -p 5432:5432 -e POSTGRES_USER=vault_admin -e POSTGRES_PASSWORD=bootstrap-only \
   -e POSTGRES_DB=payments postgres:16
+PGPASSWORD=bootstrap-only psql -h 127.0.0.1 -U vault_admin -d payments -c "CREATE TABLE payments (id serial PRIMARY KEY, reference text NOT NULL);"
 export VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=root TF_VAR_db_admin_password=bootstrap-only
 (cd terraform && terraform init && terraform apply)
 ./scripts/demo.sh
