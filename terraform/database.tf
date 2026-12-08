@@ -26,9 +26,11 @@ resource "vault_database_secret_backend_role" "rw" {
   creation_statements = [
     "CREATE ROLE \"{{name}}\" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
     "GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO \"{{name}}\";",
+    "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO \"{{name}}\";", # serial / identity columns
   ]
   revocation_statements = [
     "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM \"{{name}}\";",
+    "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM \"{{name}}\";",
     "DROP ROLE IF EXISTS \"{{name}}\";",
   ]
   default_ttl = 3600
