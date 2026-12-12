@@ -56,8 +56,29 @@ Key custodians can't read data, and data users can't manage keys. Auditors and P
 | `min_decryption_version` makes old ciphertext undecryptable | Retiring compromised key versions |
 | Leaf certificate lifetime ≤ 24h, client+server EKU, chain verifies leaf → intermediate → root | PKI is correct and short-lived |
 | A certificate for `evil.example.com` is refused; a 720h request is capped | Name constraints, TTL caps |
+| Leaf certificates carry CRL and issuing-CA URLs; a revoked serial appears in the CA-signed CRL, a healthy one doesn't; the app gets **403** on revoke | Immediate revocation of a compromised certificate |
 | Dynamic DB user can write; after **lease revocation** the login fails immediately | Instant credential revocation |
 | A Terraform re-plan shows **no drift** | Configuration fully codified |
+
+## Runbook: revoking a compromised certificate
+
+Short TTLs mean most certificates simply expire, but a leaked key can't wait up to 24 hours. Every leaf
+certificate names its CRL (`https://vault.bank.internal:8200/v1/pki_int/crl`, set by `var.vault_public_url`),
+and Vault rebuilds the CRL as soon as a certificate is revoked.
+
+1. **Find the serial.** From the certificate: `openssl x509 -in cert.pem -noout -serial`, or list what the
+   CA issued: `vault list pki_int/certs` (the `readonly-auditor` policy can read these).
+2. **Revoke** with a security-operations token (applications can't revoke; their policy has no
+   `pki_int/revoke`):
+   `vault write pki_int/revoke serial_number=<aa:bb:...>`
+3. **Confirm it is in the CRL:**
+   `curl -s $VAULT_ADDR/v1/pki_int/crl/pem | openssl crl -noout -text | grep -i <serial without colons>`
+4. **Replace the workload's certificate.** `cmctl renew <certificate>` makes cert-manager issue a new
+   certificate (with a new key, `rotationPolicy: Always`); then roll the pods so they load it.
+5. **Make sure peers check the CRL.** mTLS clients and proxies must load the CRL from the distribution point
+   (and refresh it within its validity period); revocation only protects services that check it.
+6. Record the incident, serial and revocation time; run `vault write pki_int/tidy tidy_revoked_certs=true`
+   later to drop expired entries.
 
 ## Production notes
 

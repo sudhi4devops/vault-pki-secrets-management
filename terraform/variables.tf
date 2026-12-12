@@ -4,6 +4,12 @@ variable "pki_domain" {
   default     = "payments.bank.internal"
 }
 
+variable "vault_public_url" {
+  description = "Address clients use to reach Vault; embedded in certificates as the CRL and issuing-CA URLs"
+  type        = string
+  default     = "https://vault.bank.internal:8200"
+}
+
 variable "db_connection_url" {
   description = "PostgreSQL connection template for the database secrets engine"
   type        = string
