@@ -51,6 +51,14 @@ resource "vault_pki_secret_backend_intermediate_set_signed" "int" {
   certificate = vault_pki_secret_backend_root_sign_intermediate.int.certificate_bundle
 }
 
+# Revocation: every leaf certificate names where to fetch the issuing CA and the CRL, so a compromised
+# certificate can be rejected before its 24h expiry. Vault rebuilds the CRL on every revocation.
+resource "vault_pki_secret_backend_config_urls" "int" {
+  backend                 = vault_mount.pki_int.path
+  issuing_certificates    = ["${var.vault_public_url}/v1/${vault_mount.pki_int.path}/ca"]
+  crl_distribution_points = ["${var.vault_public_url}/v1/${vault_mount.pki_int.path}/crl"]
+}
+
 resource "vault_pki_secret_backend_role" "payments_mtls" {
   backend            = vault_mount.pki_int.path
   name               = "payments-mtls"
@@ -67,5 +75,9 @@ resource "vault_pki_secret_backend_role" "payments_mtls" {
   require_cn         = true
   no_store           = false
 
-  depends_on = [vault_pki_secret_backend_intermediate_set_signed.int]
+  # certificates issued before the URLs exist would carry no CRL distribution point
+  depends_on = [
+    vault_pki_secret_backend_intermediate_set_signed.int,
+    vault_pki_secret_backend_config_urls.int,
+  ]
 }
